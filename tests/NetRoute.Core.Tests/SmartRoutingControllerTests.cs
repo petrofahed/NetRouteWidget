@@ -1521,20 +1521,21 @@ public class SmartRoutingControllerTests
     [Fact]
     public async Task Bytes_of_closed_connections_are_unattributed_and_split_with_the_phone_adapter_counter()
     {
-        var counters = new FakeAdapterCounters { Bytes = 5000 };
+        var counters = new FakeAdapterCounters();
+        counters.ByIndex[31] = new Traffic(1000, 4000); // the phone: sent and received both count
         var c = Create(counters: counters);
         await c.ApplyAsync(Net(), On());
         _api.Connections.Add(new SingBoxConnection("1", "example.com", "chrome.exe", ["phone", "default"], 0, 100));
         await c.PollStatsAsync();
 
         _api.ClosedDownload = 500; // connections that opened and closed between the two polls
-        counters.Bytes = 5600;
+        counters.ByIndex[31] = new Traffic(1100, 4500);
         await c.PollStatsAsync();
 
         var day = (await c.GetUsageAsync()).Days.Values.Single();
         Assert.Equal(600, day.Rows[UsageAttribution.UnattributedKey].Phone.Total);
         Assert.Equal(600, day.PhoneAdapterBytes);
-        Assert.Contains(counters.Asked, name => name == TestAdapters.Phone(31).Name);
+        Assert.Equal([31, 31], counters.Reads); // one read per poll, by the phone's interface index: no adapter listing
     }
 
     [Fact]
@@ -1924,7 +1925,8 @@ public class SmartRoutingControllerTests
     [Fact]
     public async Task Applying_again_while_smart_is_off_keeps_the_adapter_baseline_and_the_live_speed()
     {
-        var counters = new FakeAdapterCounters { Bytes = 1000 };
+        var counters = new FakeAdapterCounters();
+        counters.ByIndex[31] = new Traffic(0, 1000);
         var traffic = new FakeTrafficSource();
         var c = Create(counters: counters, traffic: traffic);
         await c.ApplyAsync(Net(), On(false));
@@ -1933,7 +1935,7 @@ public class SmartRoutingControllerTests
         traffic.Pending.Add(Measured("chrome.exe", RouteExit.Phone, 0, 6000));
         await c.PollStatsAsync();
         await c.ApplyAsync(Net(), On(false)); // the widget refreshes every 5-10 s: this must not reset anything
-        counters.Bytes = 1500;
+        counters.ByIndex[31] = new Traffic(0, 1500);
         await c.PollStatsAsync();
 
         Assert.Equal(500, (await c.GetUsageAsync()).Days.Values.Single().PhoneAdapterBytes);

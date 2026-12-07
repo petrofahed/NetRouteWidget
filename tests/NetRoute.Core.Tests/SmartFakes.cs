@@ -116,16 +116,7 @@ sealed class FakeTrafficSource : ITrafficSource
 
 sealed class FakeAdapterCounters : IAdapterCounters
 {
-    public long? Bytes { get; set; }
     public Exception? Throws { get; set; }
-    public List<string> Asked { get; } = new();
-
-    public long? TotalBytes(string adapterName)
-    {
-        Asked.Add(adapterName);
-        if (Throws is { } ex) throw ex;
-        return Bytes;
-    }
 
     /// Counter rows by interface index; an index without a row reads as null.
     public Dictionary<int, Traffic> ByIndex { get; } = new();

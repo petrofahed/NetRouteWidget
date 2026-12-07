@@ -430,12 +430,13 @@ public sealed class SmartRoutingController
     /// The phone adapter's Windows byte counter, or null when it cannot be read (missed bytes are then split by the default exit).
     long? PhoneAdapterBytes()
     {
-        if (_counters is null || _net?.Adapters.Phone?.Name is not { } name) return null;
+        if (_counters is null || _net?.Adapters.Phone is not { } phone) return null;
         try
         {
-            var bytes = _counters.TotalBytes(name);
+            // By interface index: this runs every second, and finding the adapter by name means listing every adapter.
+            var bytes = _counters.Read(phone.Index);
             _adapterReadFailed = false;
-            return bytes;
+            return bytes is { } b ? b.Up + b.Down : null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
