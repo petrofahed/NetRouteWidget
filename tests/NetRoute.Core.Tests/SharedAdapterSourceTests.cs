@@ -37,6 +37,19 @@ public class SharedAdapterSourceTests
     }
 
     [Fact]
+    public void Each_listing_is_announced_once_its_list_can_be_read()
+    {
+        var seen = new List<int>();
+        _shared.Listed += () => seen.Add(_shared.Remembered.GetAdapters().Count);
+
+        _shared.GetAdapters();
+        _windows.Adapters.Add(TestAdapters.Lan());
+        _shared.GetAdapters();
+
+        Assert.Equal([1, 2], seen);
+    }
+
+    [Fact]
     public void A_failed_listing_keeps_the_last_good_list()
     {
         _shared.GetAdapters();

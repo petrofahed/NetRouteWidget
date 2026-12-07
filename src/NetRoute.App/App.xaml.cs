@@ -104,11 +104,10 @@ public partial class App : Application
                 adapterSource, new WindowsInterfaceMetrics(), new WindowsRouteQuery(), TcpLatencyProbe.Default(),
                 settings, elevated, loaded.Unreadable ? _ => { } : store.Save, log.Info,
                 subnetRoutes: new WindowsSubnetRoutes(), names: new WindowsNetworkNames());
-            controller.StatusChanged += status => Dispatcher.BeginInvoke(new Action(() =>
-            {
-                _sampler?.InvalidateMapping(); // here, on the UI thread, where Sample() runs: the refresh has just listed the adapters
-                Render(status);
-            }));
+            controller.StatusChanged += status => Dispatcher.BeginInvoke(new Action(() => Render(status)));
+            // Remap the ledger as soon as there is a new list, not after the refresh's latency checks: a newly seen adapter
+            // counts only from its first reading. Marshalled to the UI thread, where Sample() runs.
+            adapterSource.Listed += () => Dispatcher.BeginInvoke(new Action(() => _sampler?.InvalidateMapping()));
             controller.AutoSwitched += message => Dispatcher.BeginInvoke(new Action(() => _tray?.Notify(message)));
 
             var usage = LoadUsage(log); // once, before Smart routing: both it and the adapter ledger start from this
@@ -162,7 +161,7 @@ public partial class App : Application
             UpdatePollInterval();
             _poll.Start();
             // Not inside the Smart block below: the ledger counts whether or not Smart routing exists, is enabled or is running.
-            // Sample() and the ledger are not thread-safe; this tick, the status handler's InvalidateMapping and the
+            // Sample() and the ledger are not thread-safe; this tick, the Listed handler's marshalled InvalidateMapping and the
             // ledger reads in SaveUsageAsync all run on the UI thread.
             var ledgerPollFailing = false;
             _ledgerPoll.Tick += (_, _) =>
