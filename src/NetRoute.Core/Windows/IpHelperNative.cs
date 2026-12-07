@@ -179,4 +179,10 @@ internal static class IpHelperNative
     /// NO_ERROR on success; ERROR_FILE_NOT_FOUND when no such interface exists.
     [DllImport("iphlpapi.dll")]
     public static extern int GetIfEntry2(ref MIB_IF_ROW2 row);
+
+    [DllImport("iphlpapi.dll", CharSet = CharSet.Unicode)]
+    public static extern int ConvertInterfaceAliasToLuid(string alias, out ulong luid);
+
+    [DllImport("iphlpapi.dll")]
+    public static extern int ConvertInterfaceLuidToIndex(in ulong luid, out uint index);
 }

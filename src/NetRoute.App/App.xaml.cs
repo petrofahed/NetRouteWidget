@@ -352,17 +352,6 @@ public partial class App : Application
         Shutdown();
     }
 
-    static int? TunIndex()
-    {
-        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
-        {
-            if (nic.Name != "NetRoute") continue;
-            try { return nic.GetIPProperties().GetIPv4Properties()?.Index; }
-            catch (NetworkInformationException) { return null; }
-        }
-        return null;
-    }
-
     /// Loads usage.json once at start. It feeds Smart routing's usage and the adapter ledger, and sets _usageUnreadable.
     UsageLoadResult LoadUsage(FileLog log)
     {
@@ -425,7 +414,7 @@ public partial class App : Application
             controller.ExternalPathResolver = index =>
             {
                 var status = smart.Status;
-                return SmartRoutingPathResolver.Resolve(status.IsActive, status.DefaultExit, index, TunIndex());
+                return SmartRoutingPathResolver.Resolve(status.IsActive, status.DefaultExit, index, WindowsInterfaceIndex.Of("NetRoute"));
             };
             controller.StatusChanged += status =>
             {
