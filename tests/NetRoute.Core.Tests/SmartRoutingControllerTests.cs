@@ -1825,12 +1825,56 @@ public class SmartRoutingControllerTests
     }
 
     [Fact]
-    public async Task The_traffic_source_follows_the_adapters_on_every_apply_so_a_replugged_phone_is_followed()
+    public async Task While_no_trace_runs_applying_does_not_hand_it_the_adapters()
+    {
+        var traffic = new FakeTrafficSource();
+        var c = Create(traffic: traffic);
+
+        await c.ApplyAsync(Net(), On()); // sing-box counts the usage: the widget applies every 5-10 s like this
+        await c.PollStatsAsync();
+        await c.ApplyAsync(Net(), On());
+
+        Assert.Equal(0, traffic.AdapterSets);
+    }
+
+    [Fact]
+    public async Task A_trace_that_cannot_start_is_not_handed_the_adapters_on_every_poll()
+    {
+        var traffic = new FakeTrafficSource { StartError = "Access is denied" };
+        var c = Create(traffic: traffic);
+        await c.ApplyAsync(Net(), On(false));
+
+        await c.PollStatsAsync();
+        await c.PollStatsAsync();
+
+        Assert.Equal(0, traffic.AdapterSets);
+    }
+
+    [Fact]
+    public async Task A_restarted_trace_gets_the_adapters_that_changed_while_it_was_stopped()
+    {
+        var traffic = new FakeTrafficSource();
+        var c = Create(traffic: traffic);
+        await c.ApplyAsync(Net(phoneIndex: 31), On(false));
+        await c.PollStatsAsync(); // the trace starts
+        await c.ApplyAsync(Net(phoneIndex: 31), On());
+        await c.PollStatsAsync(); // sing-box runs: the trace stops
+
+        await c.ApplyAsync(Net(phoneIndex: 36), On()); // replugged while nothing was tracing
+        await c.ApplyAsync(Net(phoneIndex: 36), On(false));
+        await c.PollStatsAsync();
+
+        Assert.Equal(36, traffic.Phone!.Index);
+    }
+
+    [Fact]
+    public async Task The_trace_gets_the_adapters_when_it_starts_and_follows_a_replugged_phone_while_it_runs()
     {
         var traffic = new FakeTrafficSource();
         var c = Create(traffic: traffic);
 
         await c.ApplyAsync(Net(phoneIndex: 31), On(false));
+        await c.PollStatsAsync(); // the trace starts
         Assert.Equal(31, traffic.Phone!.Index);
 
         await c.ApplyAsync(Net(phoneIndex: 36), On(false));

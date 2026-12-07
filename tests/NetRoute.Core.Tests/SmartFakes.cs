@@ -93,7 +93,14 @@ sealed class FakeTrafficSource : ITrafficSource
         return null;
     }
 
-    public void SetAdapters(AdapterInfo? phone, AdapterInfo? lan) => (Phone, Lan) = (phone, lan);
+    /// How often the adapters were handed over: for the real source each call lists every adapter twice.
+    public int AdapterSets { get; private set; }
+
+    public void SetAdapters(AdapterInfo? phone, AdapterInfo? lan)
+    {
+        AdapterSets++;
+        (Phone, Lan) = (phone, lan);
+    }
 
     public IReadOnlyList<MeasuredTraffic> Drain()
     {

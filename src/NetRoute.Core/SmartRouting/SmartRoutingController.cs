@@ -148,7 +148,8 @@ public sealed class SmartRoutingController
             {
                 _net = net;
                 _settings = settings;
-                _traffic?.SetAdapters(net.Adapters.Phone, net.Adapters.Lan);
+                // Only a running trace uses the addresses, and looking them up lists every adapter.
+                if (_traffic is { IsRunning: true }) _traffic.SetAdapters(net.Adapters.Phone, net.Adapters.Lan);
                 RefreshBindings(net, settings);
 
                 var smart = settings.SmartRouting;
@@ -373,12 +374,15 @@ public sealed class SmartRoutingController
         try
         {
             if (_measuring && !_traffic.IsRunning) StopMeasuring(noteGap: true); // the trace ended by itself
+            var wasRunning = _traffic.IsRunning;
             if (_traffic.EnsureRunning() is { } error)
             {
                 FailMeasuring(error);
                 return;
             }
             _trafficError = null;
+            // Applies skip the adapters while no trace runs, so a trace that has just started gets the current ones here.
+            if (!wasRunning && _net is { } net) _traffic.SetAdapters(net.Adapters.Phone, net.Adapters.Lan);
 
             var before = _liveSpeed;
             var wasMeasuring = _measuring;
