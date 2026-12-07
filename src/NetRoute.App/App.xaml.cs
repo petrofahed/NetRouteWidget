@@ -99,11 +99,16 @@ public partial class App : Application
             _startupEnabled = _startupTask.Exists();
             log.Info($"Starting: elevated={elevated}, mode={settings.Mode}, startWithWindows={_startupEnabled}");
 
+            var adapterSource = new SharedAdapterSource(new WindowsAdapterSource()); // the ledger reads what the controller lists
             var controller = _controller = new RouteController(
-                new WindowsAdapterSource(), new WindowsInterfaceMetrics(), new WindowsRouteQuery(), TcpLatencyProbe.Default(),
+                adapterSource, new WindowsInterfaceMetrics(), new WindowsRouteQuery(), TcpLatencyProbe.Default(),
                 settings, elevated, loaded.Unreadable ? _ => { } : store.Save, log.Info,
                 subnetRoutes: new WindowsSubnetRoutes(), names: new WindowsNetworkNames());
-            controller.StatusChanged += status => Dispatcher.BeginInvoke(new Action(() => Render(status)));
+            controller.StatusChanged += status => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _sampler?.InvalidateMapping(); // here, on the UI thread, where Sample() runs: the refresh has just listed the adapters
+                Render(status);
+            }));
             controller.AutoSwitched += message => Dispatcher.BeginInvoke(new Action(() => _tray?.Notify(message)));
 
             var usage = LoadUsage(log); // once, before Smart routing: both it and the adapter ledger start from this
@@ -111,7 +116,7 @@ public partial class App : Application
             // The ledger belongs to the app, not to Smart routing: it exists even if Smart's setup below throws or is never enabled.
             var ledger = _ledger = new AdapterLedger(usage.Usage.LedgerDays(), DateOnly.FromDateTime(DateTime.Now));
             var sampler = _sampler = new AdapterLedgerSampler(
-                new WindowsAdapterSource(), new WindowsAdapterCounters(), () => controller.Settings.Overrides, log.Info, () => DateTimeOffset.Now);
+                adapterSource.Remembered, new WindowsAdapterCounters(), () => controller.Settings.Overrides, log.Info, () => DateTimeOffset.Now);
 
             SetUpSmartRouting(controller, log, usage);
 
@@ -147,7 +152,8 @@ public partial class App : Application
             _poll.Tick += async (_, _) =>
             {
                 if (DateTime.Today != _lastPruneDay) PruneLogs(); // the widget may run for days
-                await controller.RefreshAsync(measureLatency: true);
+                // Off the UI thread: listing the adapters can take a few hundred ms, and the card would freeze meanwhile.
+                await Task.Run(() => controller.RefreshAsync(measureLatency: true));
             };
 
             Render(controller.Status);
@@ -156,7 +162,7 @@ public partial class App : Application
             UpdatePollInterval();
             _poll.Start();
             // Not inside the Smart block below: the ledger counts whether or not Smart routing exists, is enabled or is running.
-            // Sample() and the ledger are not thread-safe; this tick, OnNetworkEvent's marshalled InvalidateMapping and the
+            // Sample() and the ledger are not thread-safe; this tick, the status handler's InvalidateMapping and the
             // ledger reads in SaveUsageAsync all run on the UI thread.
             var ledgerPollFailing = false;
             _ledgerPoll.Tick += (_, _) =>
@@ -255,12 +261,7 @@ public partial class App : Application
         base.OnSessionEnding(e);
     }
 
-    void OnNetworkEvent(object? sender, EventArgs e)
-    {
-        _debouncer?.Signal();
-        // This fires on a threadpool thread; the sampler is not thread-safe, so the flag is set on the UI thread, where Sample() runs.
-        Dispatcher.BeginInvoke(new Action(() => _sampler?.InvalidateMapping()));
-    }
+    void OnNetworkEvent(object? sender, EventArgs e) => _debouncer?.Signal(); // the refresh it starts also remaps the ledger
 
     void Render(NetworkStatus status)
     {
