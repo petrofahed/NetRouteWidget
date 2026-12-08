@@ -1,0 +1,35 @@
+<Project>
+
+  <!-- The app version is <line>.<n>, never edited by hand. The line (major.minor) is written in version.txt; n is 1
+       for the commit that last changed version.txt and goes up with every commit after it, so a merged branch adds all
+       of its commits at once. Without git or its history, n is 0. -->
+  <Target Name="SetVersionFromGit" BeforeTargets="InitializeSourceControlInformation;GetAssemblyVersion">
+    <PropertyGroup>
+      <_RepoDir>$(MSBuildThisFileDirectory)..</_RepoDir>
+      <_VersionLine>$([System.IO.File]::ReadAllText('$(_RepoDir)/version.txt').Trim())</_VersionLine>
+      <_VersionHeight>0</_VersionHeight>
+    </PropertyGroup>
+
+    <Exec Command="git rev-list -1 HEAD -- version.txt" WorkingDirectory="$(_RepoDir)" ConsoleToMSBuild="true"
+          IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_VersionCommit" />
+    </Exec>
+    <Exec Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(_VersionCommit)', '^[0-9a-f]{40,64}$'))"
+          Command="git rev-list --count $(_VersionCommit)..HEAD" WorkingDirectory="$(_RepoDir)" ConsoleToMSBuild="true"
+          IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_VersionCount" />
+    </Exec>
+
+    <PropertyGroup>
+      <_VersionHeight Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(_VersionCount)', '^[0-9]+$'))">$([MSBuild]::Add($(_VersionCount), 1))</_VersionHeight>
+      <Version>$(_VersionLine).$(_VersionHeight)</Version>
+      <AssemblyVersion>$(Version).0</AssemblyVersion>
+      <FileVersion>$(Version).0</FileVersion>
+      <InformationalVersion>$(Version)</InformationalVersion>
+    </PropertyGroup>
+
+    <Warning Condition="'$(_VersionHeight)' == '0'"
+             Text="No git history for version.txt, so the version is $(Version)." />
+  </Target>
+
+</Project>

@@ -125,6 +125,8 @@ Then, in the card's ⋮ menu, turn on **Start with Windows**. This registers an 
 
 The install goes under *Program Files* on purpose. That folder is writable only by administrators, which matters because the widget starts elevated at logon.
 
+**Version number** (shown on the card): never edited by hand. `version.txt` holds the first two numbers (`6.2`); the build counts the third from git, 1 for the commit that last changed `version.txt` and one more for every commit after it. Rebuilding the same commit gives the same number, and merging a branch adds all of its commits at once. Change `version.txt` only to start a new `6.3` line.
+
 ## Undo everything
 
 **Easiest:** double-click `Restore-Network.cmd` next to the exe (it is also in `tools/`). It:
