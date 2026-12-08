@@ -148,7 +148,8 @@ public sealed class SmartRoutingController
             {
                 _net = net;
                 _settings = settings;
-                _traffic?.SetAdapters(net.Adapters.Phone, net.Adapters.Lan);
+                // Only a running trace uses the addresses, and looking them up lists every adapter.
+                if (_traffic is { IsRunning: true }) _traffic.SetAdapters(net.Adapters.Phone, net.Adapters.Lan);
                 RefreshBindings(net, settings);
 
                 var smart = settings.SmartRouting;
@@ -373,12 +374,15 @@ public sealed class SmartRoutingController
         try
         {
             if (_measuring && !_traffic.IsRunning) StopMeasuring(noteGap: true); // the trace ended by itself
+            var wasRunning = _traffic.IsRunning;
             if (_traffic.EnsureRunning() is { } error)
             {
                 FailMeasuring(error);
                 return;
             }
             _trafficError = null;
+            // Applies skip the adapters while no trace runs, so a trace that has just started gets the current ones here.
+            if (!wasRunning && _net is { } net) _traffic.SetAdapters(net.Adapters.Phone, net.Adapters.Lan);
 
             var before = _liveSpeed;
             var wasMeasuring = _measuring;
@@ -430,12 +434,13 @@ public sealed class SmartRoutingController
     /// The phone adapter's Windows byte counter, or null when it cannot be read (missed bytes are then split by the default exit).
     long? PhoneAdapterBytes()
     {
-        if (_counters is null || _net?.Adapters.Phone?.Name is not { } name) return null;
+        if (_counters is null || _net?.Adapters.Phone is not { } phone) return null;
         try
         {
-            var bytes = _counters.TotalBytes(name);
+            // By interface index: this runs every second, and finding the adapter by name means listing every adapter.
+            var bytes = _counters.Read(phone.Index);
             _adapterReadFailed = false;
-            return bytes;
+            return bytes is { } b ? b.Up + b.Down : null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

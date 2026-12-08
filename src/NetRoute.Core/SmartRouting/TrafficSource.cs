@@ -17,7 +17,8 @@ public interface ITrafficSource : IDisposable
     /// Cheap to call every second: a failed start is not retried before the source's own retry delay.
     string? EnsureRunning();
 
-    /// The adapters whose packets count. Called on every apply, so a replugged phone with a new address is followed.
+    /// The adapters whose packets count. Called when the source has just started and on every apply while it runs, so a
+    /// replugged phone with a new address is followed.
     void SetAdapters(AdapterInfo? phone, AdapterInfo? lan);
 
     /// What was measured since the previous call (per process and exit), and forgets it.

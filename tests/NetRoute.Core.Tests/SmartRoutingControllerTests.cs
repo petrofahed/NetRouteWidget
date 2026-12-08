@@ -1521,20 +1521,21 @@ public class SmartRoutingControllerTests
     [Fact]
     public async Task Bytes_of_closed_connections_are_unattributed_and_split_with_the_phone_adapter_counter()
     {
-        var counters = new FakeAdapterCounters { Bytes = 5000 };
+        var counters = new FakeAdapterCounters();
+        counters.ByIndex[31] = new Traffic(1000, 4000); // the phone: sent and received both count
         var c = Create(counters: counters);
         await c.ApplyAsync(Net(), On());
         _api.Connections.Add(new SingBoxConnection("1", "example.com", "chrome.exe", ["phone", "default"], 0, 100));
         await c.PollStatsAsync();
 
         _api.ClosedDownload = 500; // connections that opened and closed between the two polls
-        counters.Bytes = 5600;
+        counters.ByIndex[31] = new Traffic(1100, 4500);
         await c.PollStatsAsync();
 
         var day = (await c.GetUsageAsync()).Days.Values.Single();
         Assert.Equal(600, day.Rows[UsageAttribution.UnattributedKey].Phone.Total);
         Assert.Equal(600, day.PhoneAdapterBytes);
-        Assert.Contains(counters.Asked, name => name == TestAdapters.Phone(31).Name);
+        Assert.Equal([31, 31], counters.Reads); // one read per poll, by the phone's interface index: no adapter listing
     }
 
     [Fact]
@@ -1824,12 +1825,56 @@ public class SmartRoutingControllerTests
     }
 
     [Fact]
-    public async Task The_traffic_source_follows_the_adapters_on_every_apply_so_a_replugged_phone_is_followed()
+    public async Task While_no_trace_runs_applying_does_not_hand_it_the_adapters()
+    {
+        var traffic = new FakeTrafficSource();
+        var c = Create(traffic: traffic);
+
+        await c.ApplyAsync(Net(), On()); // sing-box counts the usage: the widget applies every 5-10 s like this
+        await c.PollStatsAsync();
+        await c.ApplyAsync(Net(), On());
+
+        Assert.Equal(0, traffic.AdapterSets);
+    }
+
+    [Fact]
+    public async Task A_trace_that_cannot_start_is_not_handed_the_adapters_on_every_poll()
+    {
+        var traffic = new FakeTrafficSource { StartError = "Access is denied" };
+        var c = Create(traffic: traffic);
+        await c.ApplyAsync(Net(), On(false));
+
+        await c.PollStatsAsync();
+        await c.PollStatsAsync();
+
+        Assert.Equal(0, traffic.AdapterSets);
+    }
+
+    [Fact]
+    public async Task A_restarted_trace_gets_the_adapters_that_changed_while_it_was_stopped()
+    {
+        var traffic = new FakeTrafficSource();
+        var c = Create(traffic: traffic);
+        await c.ApplyAsync(Net(phoneIndex: 31), On(false));
+        await c.PollStatsAsync(); // the trace starts
+        await c.ApplyAsync(Net(phoneIndex: 31), On());
+        await c.PollStatsAsync(); // sing-box runs: the trace stops
+
+        await c.ApplyAsync(Net(phoneIndex: 36), On()); // replugged while nothing was tracing
+        await c.ApplyAsync(Net(phoneIndex: 36), On(false));
+        await c.PollStatsAsync();
+
+        Assert.Equal(36, traffic.Phone!.Index);
+    }
+
+    [Fact]
+    public async Task The_trace_gets_the_adapters_when_it_starts_and_follows_a_replugged_phone_while_it_runs()
     {
         var traffic = new FakeTrafficSource();
         var c = Create(traffic: traffic);
 
         await c.ApplyAsync(Net(phoneIndex: 31), On(false));
+        await c.PollStatsAsync(); // the trace starts
         Assert.Equal(31, traffic.Phone!.Index);
 
         await c.ApplyAsync(Net(phoneIndex: 36), On(false));
@@ -1924,7 +1969,8 @@ public class SmartRoutingControllerTests
     [Fact]
     public async Task Applying_again_while_smart_is_off_keeps_the_adapter_baseline_and_the_live_speed()
     {
-        var counters = new FakeAdapterCounters { Bytes = 1000 };
+        var counters = new FakeAdapterCounters();
+        counters.ByIndex[31] = new Traffic(0, 1000);
         var traffic = new FakeTrafficSource();
         var c = Create(counters: counters, traffic: traffic);
         await c.ApplyAsync(Net(), On(false));
@@ -1933,7 +1979,7 @@ public class SmartRoutingControllerTests
         traffic.Pending.Add(Measured("chrome.exe", RouteExit.Phone, 0, 6000));
         await c.PollStatsAsync();
         await c.ApplyAsync(Net(), On(false)); // the widget refreshes every 5-10 s: this must not reset anything
-        counters.Bytes = 1500;
+        counters.ByIndex[31] = new Traffic(0, 1500);
         await c.PollStatsAsync();
 
         Assert.Equal(500, (await c.GetUsageAsync()).Days.Values.Single().PhoneAdapterBytes);

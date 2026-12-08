@@ -3,7 +3,7 @@ namespace NetRoute.Core;
 /// Turns the slot-to-adapter mapping plus one counters read per mapped slot into the readings AdapterLedger.Update wants.
 /// Always on and independent of Smart routing: every slot is sampled, including one the user turned off on the card.
 ///   - The mapping (each slot's adapter name and interface index) is re-detected at most every MappingRefresh, or after
-///     InvalidateMapping (a network change). Each tick then reads only the mapped interfaces, by index (at most three).
+///     InvalidateMapping (a new adapter list). Each tick then reads only the mapped interfaces, by index (at most three).
 ///   - A slot's adapter name and index are remembered whenever detection finds its adapter, and used only while the
 ///     adapter is NotFound (unplugged, or down but still counting). Not used and Ambiguous forget them.
 ///   - Two slots that resolve to one adapter (same name or same index) are counted once: slots whose adapter was detected
@@ -39,7 +39,7 @@ public sealed class AdapterLedgerSampler
         _now = now;
     }
 
-    /// The next Sample re-detects the mapping (the app calls this on network-change events).
+    /// The next Sample re-detects the mapping (the app calls this whenever the adapters have been listed).
     public void InvalidateMapping() => _invalidated = true;
 
     /// A reading for every mapped slot whose counters could be read. A slot whose read fails (throws) or finds no

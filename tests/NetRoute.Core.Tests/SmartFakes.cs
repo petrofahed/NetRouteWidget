@@ -93,7 +93,14 @@ sealed class FakeTrafficSource : ITrafficSource
         return null;
     }
 
-    public void SetAdapters(AdapterInfo? phone, AdapterInfo? lan) => (Phone, Lan) = (phone, lan);
+    /// How often the adapters were handed over: for the real source each call lists every adapter twice.
+    public int AdapterSets { get; private set; }
+
+    public void SetAdapters(AdapterInfo? phone, AdapterInfo? lan)
+    {
+        AdapterSets++;
+        (Phone, Lan) = (phone, lan);
+    }
 
     public IReadOnlyList<MeasuredTraffic> Drain()
     {
@@ -116,16 +123,7 @@ sealed class FakeTrafficSource : ITrafficSource
 
 sealed class FakeAdapterCounters : IAdapterCounters
 {
-    public long? Bytes { get; set; }
     public Exception? Throws { get; set; }
-    public List<string> Asked { get; } = new();
-
-    public long? TotalBytes(string adapterName)
-    {
-        Asked.Add(adapterName);
-        if (Throws is { } ex) throw ex;
-        return Bytes;
-    }
 
     /// Counter rows by interface index; an index without a row reads as null.
     public Dictionary<int, Traffic> ByIndex { get; } = new();
