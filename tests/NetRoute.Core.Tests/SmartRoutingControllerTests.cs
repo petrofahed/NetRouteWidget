@@ -24,9 +24,10 @@ public class SmartRoutingControllerTests
     ];
 
     SmartRoutingController Create(Func<int>? freePort = null, IAdapterCounters? counters = null, UsageSnapshot? restored = null,
-                                  IReadOnlyList<RuleItem>? catalog = null, ITrafficSource? traffic = null, bool watched = true)
+                                  IReadOnlyList<RuleItem>? catalog = null, ITrafficSource? traffic = null, bool watched = true,
+                                  Func<IReadOnlyList<System.Net.IPNetwork>>? usedSubnets = null)
     {
-        var c = new SmartRoutingController(catalog ?? Catalog, _host, (_, _) => _api, freePort ?? (() => 40000), restored, _logs.Add, _time, counters, traffic);
+        var c = new SmartRoutingController(catalog ?? Catalog, _host, (_, _) => _api, freePort ?? (() => 40000), restored, _logs.Add, _time, counters, traffic, usedSubnets);
         c.WaitingDetected += target => _popups.Add(target.Names);
         _api.Host = _host;
         c.Notify += _notes.Add;
@@ -606,6 +607,62 @@ public class SmartRoutingControllerTests
         await c.ApplyAsync(Net(), On(false));
         await c.ApplyAsync(Net(), On()); // user switches it off and on again
         Assert.Equal(SmartState.Running, c.Status.State);
+    }
+
+    static string TunnelAddressOf(string json) => (string)System.Text.Json.Nodes.JsonNode.Parse(json)!["inbounds"]![0]!["address"]![0]!;
+
+    [Fact]
+    public async Task The_tunnel_avoids_a_range_another_adapter_holds()
+    {
+        var c = Create(usedSubnets: () => [System.Net.IPNetwork.Parse("172.19.0.0/20")]);
+
+        await c.ApplyAsync(Net(), On());
+
+        var address = TunnelAddressOf(_host.Starts.Single());
+        Assert.NotEqual(TunnelAddress.Default, address);
+        Assert.Contains(_logs, line => line.Contains(address)); // the log says which address it uses instead
+    }
+
+    [Fact]
+    public async Task A_restart_after_a_crash_looks_at_the_used_ranges_again()
+    {
+        IReadOnlyList<System.Net.IPNetwork> used = [];
+        var c = Create(usedSubnets: () => used);
+        await c.ApplyAsync(Net(), On());
+        Assert.Equal(TunnelAddress.Default, TunnelAddressOf(_host.Starts.Last()));
+
+        used = [System.Net.IPNetwork.Parse("172.19.0.0/20")]; // Hyper-V took the range after sing-box was started
+        _host.Crash();
+        await c.HandleExitAsync(1);
+
+        Assert.Equal(2, _host.Starts.Count);
+        Assert.NotEqual(TunnelAddress.Default, TunnelAddressOf(_host.Starts.Last()));
+        Assert.Equal(SmartState.Running, c.Status.State);
+    }
+
+    [Fact]
+    public async Task A_change_in_the_used_ranges_does_not_restart_a_running_tunnel()
+    {
+        IReadOnlyList<System.Net.IPNetwork> used = [];
+        var c = Create(usedSubnets: () => used);
+        await c.ApplyAsync(Net(), On());
+
+        used = [System.Net.IPNetwork.Parse("172.19.0.0/20")];
+        await c.ApplyAsync(Net(), On());
+
+        Assert.Single(_host.Starts);
+    }
+
+    [Fact]
+    public async Task When_the_used_ranges_cannot_be_read_it_starts_with_the_default_address()
+    {
+        var c = Create(usedSubnets: () => throw new InvalidOperationException("no table"));
+
+        await c.ApplyAsync(Net(), On());
+
+        Assert.Equal(TunnelAddress.Default, TunnelAddressOf(_host.Starts.Single()));
+        Assert.Equal(SmartState.Running, c.Status.State);
+        Assert.Contains(_logs, line => line.Contains("no table"));
     }
 
     [Fact]

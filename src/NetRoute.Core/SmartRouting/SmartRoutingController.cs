@@ -51,6 +51,7 @@ public sealed class SmartRoutingController
     readonly UsageCounter _usage;
     readonly IAdapterCounters? _counters;
     readonly ITrafficSource? _traffic;
+    readonly Func<IReadOnlyList<System.Net.IPNetwork>>? _usedSubnets;
 
     ISingBoxApi? _api;
     RuleWaitTracker? _tracker;
@@ -98,9 +99,11 @@ public sealed class SmartRoutingController
     public SmartRoutingController(
         IReadOnlyList<RuleItem> catalog, ISingBoxHost host, Func<int, string, ISingBoxApi> createApi,
         Func<int> freePort, UsageSnapshot? restoredUsage, Action<string> log, TimeProvider? time = null,
-        IAdapterCounters? counters = null, ITrafficSource? traffic = null)
+        IAdapterCounters? counters = null, ITrafficSource? traffic = null,
+        Func<IReadOnlyList<System.Net.IPNetwork>>? usedSubnets = null)
     {
         _traffic = traffic;
+        _usedSubnets = usedSubnets;
         _catalog = catalog;
         _host = host;
         _createApi = createApi;
@@ -625,7 +628,7 @@ public sealed class SmartRoutingController
             var port = _freePort();
             var secret = Guid.NewGuid().ToString("N");
             var config = SingBoxConfigBuilder.Build(new SingBoxConfigInput(
-                _rules, _interfaces, LanDns(), _wantedExit, CandidateMap(), SelectedMap(), port, secret));
+                _rules, _interfaces, LanDns(), _wantedExit, CandidateMap(), SelectedMap(), port, secret, PickTunnelAddress()));
             _tracker = new RuleWaitTracker(config.RuleIndexToEntryId, config.RuleIndexToTarget, _time);
             _api = _createApi(port, secret);
             _log($"Smart routing: starting sing-box ({_rules.Entries.Count} rules, exit {_wantedExit})");
@@ -645,6 +648,24 @@ public sealed class SmartRoutingController
             _runningKey = null;
             DropApi();
             RecordCrash($"sing-box could not start: {ex.Message}", ex.Message);
+        }
+    }
+
+    /// Read again at every start, restarts after a crash included: another adapter can take the range at any time.
+    string PickTunnelAddress()
+    {
+        if (_usedSubnets is null) return TunnelAddress.Default;
+        try
+        {
+            var address = TunnelAddress.Pick(_usedSubnets());
+            if (address != TunnelAddress.Default)
+                _log($"Smart routing: another adapter uses the range of {TunnelAddress.Default}; the tunnel uses {address}");
+            return address;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log($"Smart routing: reading the addresses in use failed, the tunnel uses {TunnelAddress.Default}: {ex.Message}");
+            return TunnelAddress.Default;
         }
     }
 

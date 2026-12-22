@@ -405,7 +405,8 @@ public partial class App : Application
             };
             var smart = new SmartRoutingController(
                 _catalog, host, (port, secret) => new SingBoxApi(port, secret), FreePort.Next, usage.Usage, log.Info,
-                counters: new WindowsAdapterCounters(), traffic: new WindowsTrafficTracker());
+                counters: new WindowsAdapterCounters(), traffic: new WindowsTrafficTracker(),
+                usedSubnets: () => WindowsIpv4Subnets.Read(WindowsInterfaceIndex.Of(SingBoxConfigBuilder.TunnelName)));
             smart.StatusChanged += s => Dispatcher.BeginInvoke(new Action(() => RenderSmart(s)));
             smart.Notify += m => Dispatcher.BeginInvoke(new Action(() => _tray?.Notify(m)));
             smart.WaitingDetected += names => Dispatcher.BeginInvoke(new Action(() => ShowWaitingPopup(names)));
@@ -414,7 +415,7 @@ public partial class App : Application
             controller.ExternalPathResolver = index =>
             {
                 var status = smart.Status;
-                return SmartRoutingPathResolver.Resolve(status.IsActive, status.DefaultExit, index, WindowsInterfaceIndex.Of("NetRoute"));
+                return SmartRoutingPathResolver.Resolve(status.IsActive, status.DefaultExit, index, WindowsInterfaceIndex.Of(SingBoxConfigBuilder.TunnelName));
             };
             controller.StatusChanged += status =>
             {

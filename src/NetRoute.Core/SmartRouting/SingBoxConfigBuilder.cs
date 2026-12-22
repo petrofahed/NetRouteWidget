@@ -10,7 +10,8 @@ public enum RouteExit { Phone, Lan }
 public sealed record SingBoxConfigInput(
     RuleSet Rules, IReadOnlyDictionary<ConnectionId, string> Interfaces, string? LanDns,
     ConnectionId DefaultExit, IReadOnlyDictionary<RuleTarget, IReadOnlyList<ConnectionId>> Candidates,
-    IReadOnlyDictionary<RuleTarget, ConnectionId?> Selected, int ApiPort, string ApiSecret);
+    IReadOnlyDictionary<RuleTarget, ConnectionId?> Selected, int ApiPort, string ApiSecret,
+    string TunnelAddress = TunnelAddress.Default);
 
 /// RuleIndexToEntryId maps route.rules indexes (as sing-box logs them in "router: match[N]") to RuleEntry ids.
 public sealed record SingBoxConfig(string Json, IReadOnlyDictionary<int, string> RuleIndexToEntryId,
@@ -25,6 +26,7 @@ public static class SingBoxConfigBuilder
     public const string UnavailableTag = "unavailable";
     public const string UnavailableInterface = "NetRoute-unavailable-5c5ae1de-6830-449e-9c8d-eef065497719";
     public const string DefaultTag = "default";
+    public const string TunnelName = "NetRoute";
 
     public static readonly string[] ExcludedRanges =
     [
@@ -104,8 +106,8 @@ public static class SingBoxConfigBuilder
             {
                 new JsonObject
                 {
-                    ["type"] = "tun", ["tag"] = "tun-in", ["interface_name"] = "NetRoute",
-                    ["address"] = Strings(["172.19.0.1/30"]),
+                    ["type"] = "tun", ["tag"] = "tun-in", ["interface_name"] = TunnelName,
+                    ["address"] = Strings([input.TunnelAddress]),
                     ["auto_route"] = true, ["strict_route"] = false,
                     ["route_exclude_address"] = Strings(ExcludedRanges),
                 },
