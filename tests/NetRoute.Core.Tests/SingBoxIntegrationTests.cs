@@ -63,6 +63,23 @@ public partial class SingBoxIntegrationTests
     }
 
     [Fact]
+    public void Config_with_another_tunnel_address_passes_sing_box_check()
+    {
+        var address = TunnelAddress.Pick([System.Net.IPNetwork.Parse("172.19.0.0/20")]);
+        var config = SingBoxConfigBuilder.Build(ConfigInput(new RuleSet([])) with { TunnelAddress = address });
+        Assert.Contains(address, config.Json);
+        Assert.DoesNotContain(TunnelAddress.Default, config.Json);
+        var path = Path.Combine(Path.GetTempPath(), $"netroute-check-{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, config.Json);
+        try
+        {
+            var (exit, output) = RunSingBox("check", "-c", path);
+            Assert.True(exit == 0, output);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void Config_with_process_rules_passes_sing_box_check()
     {
         var rules = new RuleSet([new RuleEntry("app", "My App", ["My App.exe", "qbittorrent.exe"], ["example.com"])]);
